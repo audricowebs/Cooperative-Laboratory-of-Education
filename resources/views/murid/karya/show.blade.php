@@ -20,9 +20,8 @@
         <div class="text-center mb-4">
             <h2 class="cl-h2" style="font-size: 20px;">{{ $karya->judul }}</h2>
             <div class="cl-k mt-1">
-                Oleh <a href="{{ route('profil.show', $karya->user_id) }}" class="text-decoration-none">{{ $karya->user->nama_lengkap }}</a>
-                <a href="{{ route('profil.show', $karya->user_id) }}" class="cl-btn cl-btn-sm ms-2">Profil Siswa</a>
-            </div>
+                Oleh <a href="{{ route('profil.show', $karya->user_id) }}" class="cl-link-aktif text-decoration-none">{{ $karya->user->nama_lengkap }}</a>
+                            </div>
             <div class="mt-1">
                 <i class="fa-solid fa-star me-1" style="color: #f5b301;"></i>
                 <strong>{{ $rataRata !== null ? number_format((float) $rataRata, 1) : '-' }}</strong>

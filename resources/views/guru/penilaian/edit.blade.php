@@ -8,7 +8,7 @@
         $nilaiLama = $pengumpulan->nilai !== null ? (float) $pengumpulan->nilai : null;
     @endphp
 
-    <div class="cl-panel cl-panel-detail" style="max-width: 860px;">
+    <div class="cl-panel cl-panel-detail cl-panel-abu" style="max-width: 860px;">
         <div class="d-flex justify-content-start mb-3">
             <a href="{{ route('guru.penilaian.index') }}" class="cl-btn-outline">
                 <i class="fa-solid fa-arrow-left"></i>Kembali

@@ -15,13 +15,12 @@
                 <div style="flex: 1 1 50%; min-width: 0;">
                     <div class="cl-k">Nama Pembuat</div>
                     <div class="cl-v mb-2">
-                        <a href="{{ route('profil.show', $karya->user_id) }}" class="text-decoration-none">{{ $karya->user->nama_lengkap }}</a>
-                        <a href="{{ route('profil.show', $karya->user_id) }}" class="cl-btn cl-btn-sm ms-2">Profil Siswa</a>
-                    </div>
+                        <a href="{{ route('profil.show', $karya->user_id) }}" class="cl-link-aktif text-decoration-none">{{ $karya->user->nama_lengkap }}</a>
+                                            </div>
                     <div class="cl-desc"><div class="cl-clamp">{{ $karya->deskripsi }}</div></div>
                 </div>
                 <div style="flex: 1 1 50%; display: flex; flex-direction: column;">
-                    <a href="{{ route('guru.karya.show', $karya->id) }}" class="cl-h-card text-decoration-none">{{ $karya->judul }}</a>
+                    <a href="{{ route('guru.karya.show', $karya->id) }}" class="cl-h-card cl-link-aktif text-decoration-none">{{ $karya->judul }}</a>
                     <div class="mt-auto text-end">
                         <i class="fa-solid fa-star me-1" style="color: #f5b301;"></i>
                         <strong>{{ $rataRata !== null ? number_format((float) $rataRata, 1) : '-' }}</strong>

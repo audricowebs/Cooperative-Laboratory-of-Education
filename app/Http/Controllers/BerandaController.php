@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AnggotaKelompok;
+use App\Models\Apresiasi;
 use App\Models\Jadwal;
 use App\Models\Kelompok;
 use App\Models\Pengumpulan;
@@ -60,9 +61,10 @@ class BerandaController extends Controller
 
             $kelompok = AnggotaKelompok::where('user_id', $user->id)->count();
 
-            $rating = Pengumpulan::where('siswa_id', $user->id)
-                ->whereNotNull('rating_murid')
-                ->avg('rating_murid');
+            // rating murid = rata-rata bintang yang DITERIMA dari apresiasi semua karyanya
+            $rating = Apresiasi::whereHas('karya', function ($query) use ($user) {
+                $query->where('user_id', $user->id);
+            })->avg('rating');
 
             $jadwal = Jadwal::with('mapel')
                 ->where('kelas_id', $user->kelas_id)

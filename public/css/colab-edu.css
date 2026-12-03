@@ -314,3 +314,25 @@ textarea.cl-input { min-height: 84px; resize: vertical; }
     .cl-brand img { height: 40px; }
     .cl-login-brand img { height: 56px; }
 }
+
+/* link yang jelas bisa diklik (nama pembuat karya, judul karya) */
+.cl-link-aktif {
+    color: var(--cl-blue); text-decoration: underline; text-underline-offset: 3px;
+    display: inline-block; transform: scale(1);
+    transition: transform 0.15s ease, color 0.15s ease;
+    text-shadow: 0 0 1px #000;
+}
+.cl-link-aktif:hover { transform: scale(1.06); }
+.cl-link-aktif.cl-h-card { color: var(--cl-blue); }
+.cl-link-aktif.cl-h-card:hover { color: var(--cl-blue-dark); }
+
+/* penilaian: form cari putih biar keliatan bisa diklik */
+.cl-search .cl-input { background: #fff; }
+
+/* penilaian edit: panel jadi abu-abu, kolom isian putih biar jelas area pengisian */
+.cl-panel-abu { background: #f1f1f1; }
+.cl-panel-abu .cl-input,
+.cl-panel-abu textarea.cl-input { background: #fff; border-color: #b5b5b5; }
+
+/* penilaian edit: kotak Link/Berkas Tugas samain warnanya sama kotak Komentar Dari Murid */
+.cl-panel-abu .cl-box-link { background: #e6e6e6; }

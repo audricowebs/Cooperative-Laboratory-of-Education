@@ -5,7 +5,10 @@
 
 @section('content')
     <div class="d-flex justify-content-between align-items-center mb-4">
-        <h2 class="cl-h2">Daftar Tugas Yang Di Buat</h2>
+        <div>
+            <h2 class="cl-h2">Daftar Tugas yang Dibuat</h2>
+            <p class="cl-sub mb-0">Kelola tugas milikmu di sini.</p>
+        </div>
         <a href="{{ route('guru.tugas.create') }}" class="cl-btn cl-btn-blue cl-btn-md">
             <i class="fa-solid fa-plus"></i>Tambah
         </a>
@@ -17,33 +20,41 @@
                 <div class="cl-task-top">
                     <a href="{{ route('guru.tugas.show', $tugas->id) }}" class="cl-h-card text-decoration-none">{{ $tugas->judul }}</a>
                     <div class="d-flex gap-2">
-                        <a href="{{ route('guru.tugas.edit', $tugas->id) }}" class="cl-btn cl-btn-sm">Edit</a>
+                        {{-- salin: buat duplikat tugas dengan penerima yang sama --}}
+                        <form action="{{ route('guru.tugas.salin', $tugas->id) }}" method="POST">
+                            @csrf
+                            <button type="submit" class="cl-btn cl-btn-sm cl-btn-gray" title="Buat salinan tugas ini">
+                                <i class="fa-solid fa-copy"></i>Salin
+                            </button>
+                        </form>
+                        <a href="{{ route('guru.tugas.edit', $tugas->id) }}" class="cl-btn cl-btn-sm cl-btn-gray">Edit</a>
                         {{-- hapus dengan konfirmasi; pengumpulan dan nilai tugas ini ikut terhapus --}}
                         <form action="{{ route('guru.tugas.destroy', $tugas->id) }}" method="POST"
                             onsubmit="return confirm('Hapus tugas ini? Kelompok, pengumpulan, dan nilai murid pada tugas ini juga akan terhapus dan tidak bisa dibatalkan.');">
                             @csrf
                             @method('DELETE')
-                            <button type="submit" class="cl-btn cl-btn-sm">Hapus</button>
+                            <button type="submit" class="cl-btn cl-btn-sm cl-btn-top">Hapus</button>
                         </form>
                     </div>
                 </div>
                 <div class="cl-task-meta">
-                    <span class="cl-tag">{{ $tugas->mapel->nama_mapel }}</span>
-                    <span class="cl-tag">{{ $tugas->jenis }}</span>
-                    <small>{{ $tugas->tenggat->translatedFormat('d M, H:i') }}</small>
+                    <span class="cl-tag cl-tag-mapel">{{ $tugas->mapel->nama_mapel }}</span>
+                    <span class="cl-tag {{ $tugas->jenis == 'Kelompok' ? 'cl-tag-kelompok' : 'cl-tag-individu' }}">{{ $tugas->jenis }}</span>
+                    <span class="cl-badge cl-badge-deadline"><i class="fa-regular fa-calendar me-1"></i>{{ $tugas->tenggat->translatedFormat('d M, H:i') }}</span>
                 </div>
-                <a href="{{ route('guru.tugas.show', $tugas->id) }}" class="cl-desc">
+                <div class="cl-box mb-3" style="border: 0;">
                     <div class="cl-clamp">{{ $tugas->deskripsi }}</div>
-                </a>
-                <div class="small mt-2" style="color: #777;">
+                </div>
+                <div class="cl-card-footer">
                     @if ($tugas->tugasKelas->count() > 0)
-                        {{ $tugas->tugasKelas->map(fn ($tugasKelas) => $tugasKelas->kelas->nama_kelas)->sort()->implode(', ') }}
-                    @endif
-                    @if ($tugas->tugasKelas->count() > 0 && $tugas->tugasMurid->count() > 0)
-                        +
+                        @foreach ($tugas->tugasKelas->map(fn ($tugasKelas) => $tugasKelas->kelas->nama_kelas)->sort() as $namaKelas)
+                            <span class="cl-tag" style="padding: 4px 9px; font-size: 10.5px;">{{ $namaKelas }}</span>
+                        @endforeach
                     @endif
                     @if ($tugas->tugasMurid->count() > 0)
-                        {{ $tugas->tugasMurid->count() }} murid perorangan
+                        <span class="cl-tag" style="padding: 4px 9px; font-size: 10.5px; background: var(--cl-amber-soft); color: var(--cl-amber-dark); border-color: var(--cl-amber-border);">
+                            + {{ $tugas->tugasMurid->count() }} murid perorangan
+                        </span>
                     @endif
                 </div>
             </div>

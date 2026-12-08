@@ -4,16 +4,26 @@
 @section('page-title', 'Tugas-Tugas')
 
 @section('content')
+    <div class="cl-page-head">
+        <div>
+            <h2 class="cl-h2">Daftar Tugas</h2>
+            <p class="cl-sub mb-0">
+                {{ $daftarTugas->count() ? 'Ada ' . $daftarTugas->count() . ' tugas untukmu.' : 'Belum ada tugas untukmu.' }}
+                Klik kartunya untuk membuka atau mengumpulkan.
+            </p>
+        </div>
+    </div>
+
     {{-- Filter berdasarkan mata pelajaran --}}
     <div class="cl-pills mb-4">
-        <a href="{{ route('murid.tugas.index') }}" class="cl-pill {{ $mapelId > 0 ? '' : 'active' }}">Semua</a>
+        <a href="{{ route('murid.tugas.index') }}" class="cl-pill {{ $mapelId > 0 ? '' : 'active' }}">
+            <i class="fa-solid fa-border-all"></i>Semua
+        </a>
         @foreach ($daftarMapel as $mapel)
             <a href="{{ route('murid.tugas.index', ['mapel' => $mapel->id]) }}"
                 class="cl-pill {{ $mapelId == $mapel->id ? 'active' : '' }}">{{ $mapel->nama_mapel }}</a>
         @endforeach
     </div>
-
-    <h2 class="cl-h2 mb-3">Daftar Tugas :</h2>
 
     <div class="cl-grid">
         @forelse ($daftarTugas as $tugas)
@@ -25,25 +35,40 @@
 
                     @if ($p && $p->status == 'Selesai')
                         <span class="cl-badge cl-badge-ok">
-                            <i class="fa-solid fa-check"></i>{{ $p->nilai !== null ? (float) $p->nilai : 'Selesai' }}
+                            @if ($p->nilai !== null)
+                                <i class="fa-solid fa-star"></i>{{ (float) $p->nilai }}
+                            @else
+                                <i class="fa-solid fa-check"></i>Selesai
+                            @endif
                         </span>
                     @elseif ($p && $p->status == 'Terlambat')
                         <span class="cl-badge cl-badge-late">
-                            <i class="fa-solid fa-xmark"></i>{{ $p->nilai !== null ? (float) $p->nilai : 'Terlambat' }}
+                            @if ($p->nilai !== null)
+                                <i class="fa-solid fa-star"></i>{{ (float) $p->nilai }}
+                            @else
+                                <i class="fa-solid fa-clock"></i>Terlambat
+                            @endif
                         </span>
+                    @elseif (! $p && now()->gt($tugas->tenggat))
+                        <span class="cl-badge cl-badge-late"><i class="fa-solid fa-clock"></i>Lewat tenggat</span>
                     @else
-                        <small class="text-nowrap" style="color: #777;">
-                            <i class="fa-regular fa-clock me-1"></i>{{ $tugas->tenggat->translatedFormat('d M, H:i') }}
-                        </small>
+                        <span class="cl-badge cl-badge-deadline">
+                            <i class="fa-regular fa-calendar"></i>Tenggat {{ $tugas->tenggat->translatedFormat('d M, H:i') }}
+                        </span>
                     @endif
                 </div>
                 <div class="cl-task-meta">
-                    <span class="cl-tag">{{ $tugas->mapel->nama_mapel }}</span>
-                    <span class="cl-tag">{{ $tugas->jenis }}</span>
-                    <small>Guru: {{ $tugas->guru->nama_lengkap }}</small>
+                    <span class="cl-tag cl-tag-mapel">{{ $tugas->mapel->nama_mapel }}</span>
+                    <span class="cl-tag {{ $tugas->jenis == 'Kelompok' ? 'cl-tag-kelompok' : 'cl-tag-individu' }}">{{ $tugas->jenis }}</span>
                 </div>
                 <div class="cl-desc">
                     <div class="cl-clamp">{{ $tugas->deskripsi }}</div>
+                </div>
+                <div class="cl-card-footer">
+                    <span class="cl-byline"><i class="fa-solid fa-user"></i>{{ $tugas->guru->nama_lengkap }}</span>
+                    <span class="cl-btn cl-btn-sm ms-auto {{ $p ? 'cl-btn-gray' : 'cl-btn-blue' }}">
+                        {{ $p ? 'Lihat Pengumpulan' : 'Kumpulkan Tugas' }}<i class="fa-solid fa-arrow-right"></i>
+                    </span>
                 </div>
             </a>
         @empty

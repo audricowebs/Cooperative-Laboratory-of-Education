@@ -14,37 +14,57 @@ class UserSeeder extends Seeder
      */
     public function run(): void
     {
-        // ===== Guru (mapel_id: 1 Pemrograman Web, 2 Basis Data, 3 Matematika) =====
+        if (app()->environment('production')) {
+            throw new \RuntimeException(
+                'UserSeeder berisi akun demo dengan password bersama dan tidak boleh dijalankan di production.'
+            );
+        }
+
+        // ===== Admin (mengelola akun guru/murid, mapel, kelas, dan jadwal) =====
         User::firstOrCreate(
+            ['email' => 'admin@colab-edu.test'],
+            [
+                'username' => 'admin',
+                'password' => Hash::make('password'),
+                'role' => 'admin',
+                'nama_lengkap' => 'Admin CoLab-Edu',
+            ]
+        );
+
+        // ===== Guru (satu guru bisa mengampu lebih dari satu mapel) =====
+        $guru1 = User::firstOrCreate(
             ['email' => 'guru1@colab-edu.test'],
             [
                 'username' => 'guru1',
                 'password' => Hash::make('password'),
                 'role' => 'guru',
                 'nama_lengkap' => 'Budi Hartono',
-                'mapel_id' => 1,
             ]
         );
-        User::firstOrCreate(
+        $guru1->mapelList()->sync([1]);
+
+        $guru2 = User::firstOrCreate(
             ['email' => 'guru2@colab-edu.test'],
             [
                 'username' => 'guru2',
                 'password' => Hash::make('password'),
                 'role' => 'guru',
                 'nama_lengkap' => 'Siti Aminah',
-                'mapel_id' => 2,
             ]
         );
-        User::firstOrCreate(
+        $guru2->mapelList()->sync([2]);
+
+        $guru3 = User::firstOrCreate(
             ['email' => 'guru3@colab-edu.test'],
             [
                 'username' => 'guru3',
                 'password' => Hash::make('password'),
                 'role' => 'guru',
                 'nama_lengkap' => 'Rudi Prasetyo',
-                'mapel_id' => 3,
             ]
         );
+        // contoh guru dengan dua mapel
+        $guru3->mapelList()->sync([3, 4]);
 
         // ===== Murid (kelas_id: 1 = PPLG XI-1, 2 = PPLG XI-2, 3 = PPLG XI-3) =====
         User::firstOrCreate(

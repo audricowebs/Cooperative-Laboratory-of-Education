@@ -4,11 +4,15 @@ namespace App\Http\Controllers;
 
 use App\Exports\RekapNilaiExport;
 use App\Exports\RekapTugasExport;
+use App\Http\Requests\UpdatePenilaianRequest;
 use App\Models\Kelas;
 use App\Models\Pengumpulan;
 use App\Models\Tugas;
+use App\Models\User;
+use App\Notifications\PenilaianTugasNotification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Maatwebsite\Excel\Facades\Excel;
 
@@ -27,10 +31,13 @@ class PenilaianController extends Controller
         $search = trim((string) $request->input('search', ''));
         $kelasId = $request->integer('kelas');
 
-        // guru hanya menilai pengumpulan dari tugas yang dia buat sendiri
+        $mapelIds = $user->mapelList()->pluck('mapel.id');
+
+        // guru hanya menilai pengumpulan dari tugas yang dia buat sendiri pada mapel yang diampunya
         $daftarPengumpulan = Pengumpulan::with(['tugas.mapel', 'siswa', 'kelas', 'kelompok'])
-            ->whereHas('tugas', function ($query) use ($user) {
-                $query->where('guru_id', $user->id);
+            ->whereHas('tugas', function ($query) use ($user, $mapelIds) {
+                $query->where('guru_id', $user->id)
+                    ->whereIn('mapel_id', $mapelIds);
             });
 
         // pencarian berdasarkan judul tugas atau nama murid
@@ -58,6 +65,7 @@ class PenilaianController extends Controller
         // daftar tugas milik guru untuk pilihan rekap nilai per tugas
         $daftarTugasRekap = Tugas::with('mapel')
             ->where('guru_id', $user->id)
+            ->whereIn('mapel_id', $mapelIds)
             ->orderBy('created_at', 'desc')
             ->orderBy('id', 'desc')
             ->get();
@@ -71,49 +79,72 @@ class PenilaianController extends Controller
      */
     public function edit(Pengumpulan $pengumpulan)
     {
-        // guru hanya boleh menilai pengumpulan dari tugas miliknya sendiri
-        if ($tolak = $this->tolak($pengumpulan)) {
-            return $tolak;
-        }
+        $pengumpulan->loadMissing('tugas');
+        $this->authorize('nilai', [$pengumpulan->tugas, $pengumpulan]);
 
-        $pengumpulan->load(['tugas.mapel', 'siswa', 'kelas']);
+        $pengumpulan->load(['tugas.mapel', 'siswa', 'kelas', 'kelompok', 'riwayat.pengunggah']);
 
         return view('guru.penilaian.edit', compact('pengumpulan'));
     }
 
     /**
      * Update the specified resource in storage.
-     * nilai 0-100 (wajib), rating_murid 1-5 (wajib), komentar_guru (opsional).
+     * Guru dapat menyimpan nilai akhir atau mengembalikan pengumpulan untuk revisi.
      */
-    public function update(Request $request, Pengumpulan $pengumpulan)
+    public function update(UpdatePenilaianRequest $request, Pengumpulan $pengumpulan)
     {
-        if ($tolak = $this->tolak($pengumpulan)) {
-            return $tolak;
+        $validatedData = $request->validated();
+        $aksi = $validatedData['aksi'] ?? 'nilai';
+        $dimintaRevisi = $aksi === 'revisi';
+
+        if ($dimintaRevisi) {
+            $pengumpulan->update([
+                'status_pengumpulan' => Pengumpulan::STATUS_PERLU_REVISI,
+                'catatan_guru' => $validatedData['catatan_guru'],
+                'nilai' => null,
+                'rating_murid' => null,
+            ]);
+        } else {
+            $statusAkhir = $pengumpulan->status === 'Terlambat'
+                ? Pengumpulan::STATUS_TERLAMBAT
+                : Pengumpulan::STATUS_SELESAI;
+
+            $pengumpulan->update([
+                'nilai' => $validatedData['nilai'],
+                'rating_murid' => $validatedData['rating_murid'],
+                'komentar_guru' => $validatedData['komentar_guru'] ?? null,
+                'catatan_guru' => $validatedData['catatan_guru'] ?? $pengumpulan->catatan_guru,
+                'status_pengumpulan' => $statusAkhir,
+            ]);
         }
 
-        $validatedData = $request->validate([
-            'nilai' => ['required', 'integer', 'min:0', 'max:100'],
-            'rating_murid' => ['required', 'integer', 'min:1', 'max:5'],
-            'komentar_guru' => ['nullable', 'string'],
-        ], [
-            // text error yang akan muncul
-            'nilai.required' => 'Nilai wajib diisi.',
-            'nilai.integer' => 'Nilai harus berupa bilangan bulat.',
-            'nilai.min' => 'Nilai minimal 0.',
-            'nilai.max' => 'Nilai maksimal 100.',
-            'rating_murid.required' => 'Rating murid wajib dipilih.',
-            'rating_murid.integer' => 'Rating murid harus berupa bilangan bulat.',
-            'rating_murid.min' => 'Rating murid minimal 1.',
-            'rating_murid.max' => 'Rating murid maksimal 5.',
-        ]);
+        // Kirim notifikasi ke siswa pengumpul atau seluruh anggota kelompoknya
+        $pengumpulan->load(['tugas', 'siswa', 'kelompok.anggotaKelompok.user']);
+        $penerima = $this->penerimaNotifikasi($pengumpulan);
+        if ($penerima->isNotEmpty()) {
+            Notification::send($penerima, new PenilaianTugasNotification($pengumpulan, $dimintaRevisi));
+        }
 
-        $pengumpulan->update([
-            'nilai' => $validatedData['nilai'],
-            'rating_murid' => $validatedData['rating_murid'],
-            'komentar_guru' => $validatedData['komentar_guru'] ?? null,
-        ]);
+        $pesan = $dimintaRevisi
+            ? 'Tugas dikembalikan ke murid untuk diperbaiki.'
+            : 'Nilai berhasil disimpan.';
 
-        return redirect()->route('guru.penilaian.index')->with('success', 'Nilai berhasil disimpan.');
+        return redirect()->route('guru.penilaian.index')->with('success', $pesan);
+    }
+
+    protected function penerimaNotifikasi(Pengumpulan $pengumpulan)
+    {
+        if ($pengumpulan->kelompok_id && $pengumpulan->kelompok) {
+            $anggota = $pengumpulan->kelompok->anggotaKelompok
+                ->map(fn ($item) => $item->user)
+                ->filter();
+
+            if ($anggota->isNotEmpty()) {
+                return $anggota->unique('id')->values();
+            }
+        }
+
+        return collect([$pengumpulan->siswa])->filter();
     }
 
     /**
@@ -142,6 +173,8 @@ class PenilaianController extends Controller
                 return redirect()->route('guru.penilaian.index')->with('error', 'Pilih tugas yang akan direkap.');
             }
 
+            $this->authorize('view', $tugas);
+
             $namaFile = 'rekap-' . Str::slug($tugas->judul) . $suffixKelas . '.xlsx';
 
             return Excel::download(new RekapTugasExport($tugas, $kelas->id ?? null), $namaFile);
@@ -165,17 +198,5 @@ class PenilaianController extends Controller
         }
 
         return Excel::download(new RekapNilaiExport($user->id, $kelas->id ?? null, $hanyaDinilai), 'rekap-semua-tugas' . $suffixKelas . '.xlsx');
-    }
-
-    // ===================== BANTUAN (dipakai edit & update) =====================
-
-    // cek apakah pengumpulan ini boleh dinilai guru yang login; kalau tidak, kembalikan redirect-nya
-    protected function tolak(Pengumpulan $pengumpulan)
-    {
-        if ((int) $pengumpulan->tugas->guru_id !== (int) Auth::user()->id) {
-            return redirect()->route('beranda')->with('error', 'Anda tidak memiliki akses ke halaman ini.');
-        }
-
-        return null;
     }
 }

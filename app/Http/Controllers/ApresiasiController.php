@@ -12,29 +12,27 @@ class ApresiasiController extends Controller
     // Data: apresiasi (docs: Beri apresiasi)
 
     /**
-     * Simpan apresiasi (guru dan murid).
-     * Aturan: bintang 1-5 wajib, komentar opsional, satu apresiasi per user per karya,
-     * tidak boleh memberi apresiasi pada karya sendiri.
+     * Simpan apresiasi (guru, murid, maupun admin).
+     * Aturan: bintang 1-5 wajib, satu apresiasi per user per karya,
+     * dan hanya untuk karya disetujui milik orang lain (lihat KaryaPolicy::apresiasi()).
+     * Teks/komentar dikirim lewat forum diskusi (KomentarController), bukan di sini.
      */
     public function store(Request $request, Karya $karya)
     {
         $user = Auth::user();
 
-        // tidak boleh memberi apresiasi pada karya sendiri
-        if ((int) $karya->user_id === (int) $user->id) {
-            return redirect()->route(Auth::user()->role . '.karya.show', $karya->id)
-                ->with('error', 'Kamu tidak bisa memberi apresiasi pada karya sendiri.');
+        // otorisasi dipusatkan di KaryaPolicy: karya harus disetujui & bukan karya sendiri
+        if ($user->cannot('apresiasi', $karya)) {
+            return redirect()->back()->with('error', 'Apresiasi hanya bisa diberikan pada karya yang sudah disetujui milik orang lain.');
         }
 
         // satu apresiasi per user per karya (db juga punya unique karya_id + user_id)
         if (Apresiasi::where('karya_id', $karya->id)->where('user_id', $user->id)->exists()) {
-            return redirect()->route(Auth::user()->role . '.karya.show', $karya->id)
-                ->with('error', 'Kamu sudah memberi apresiasi pada karya ini.');
+            return redirect()->back()->with('error', 'Kamu sudah memberi apresiasi pada karya ini.');
         }
 
         $validatedData = $request->validate([
             'rating' => ['required', 'integer', 'min:1', 'max:5'],
-            'komentar' => ['nullable', 'string'],
         ], [
             // text error yang akan muncul
             'rating.required' => 'Bintang apresiasi wajib dipilih.',
@@ -47,10 +45,10 @@ class ApresiasiController extends Controller
             'karya_id' => $karya->id,
             'user_id' => $user->id,
             'rating' => $validatedData['rating'],
-            'komentar' => $validatedData['komentar'] ?? null,
         ]);
 
-        return redirect()->route(Auth::user()->role . '.karya.show', $karya->id)
+        // balik ke halaman detail karya tempat form dikirim (guru, murid, maupun admin)
+        return redirect()->back()
             ->with('success', 'Apresiasi berhasil dikirim.');
     }
 }

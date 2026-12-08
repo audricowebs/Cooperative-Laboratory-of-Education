@@ -14,8 +14,10 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        // urutan penting: kelas & mapel dulu, baru user, jadwal, tugas, lalu pengumpulan
+        // urutan penting: tahun ajaran & badge, kelas & mapel, baru user, jadwal, tugas, lalu pengumpulan
         $this->call([
+            TahunAjaranSeeder::class,
+            BadgeSeeder::class,
             KelasSeeder::class,
             MapelSeeder::class,
             UserSeeder::class,

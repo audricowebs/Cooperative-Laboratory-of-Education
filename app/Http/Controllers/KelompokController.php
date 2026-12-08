@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\AcakKelompokRequest;
+use App\Http\Requests\StoreKelompokRequest;
+use App\Http\Requests\UpdateKelompokRequest;
 use App\Models\AnggotaKelompok;
 use App\Models\Kelas;
 use App\Models\Kelompok;
@@ -11,7 +14,6 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
 
 class KelompokController extends Controller
 {
@@ -23,8 +25,16 @@ class KelompokController extends Controller
      */
     public function index()
     {
+        $this->authorize('viewAny', Kelompok::class);
+
         // guru hanya melihat kelompok milik tugas yang dia buat sendiri
-        $daftarKelompok = Kelompok::with(['tugas.mapel', 'kelas', 'anggotaKelompok.user'])
+        $daftarKelompok = Kelompok::with([
+            'tugas.mapel',
+            'kelas',
+            'anggotaKelompok.user',
+            'subTugas',
+            'pengumpulan',
+        ])
             ->whereHas('tugas', function ($query) {
                 $query->where('guru_id', Auth::user()->id);
             })
@@ -36,11 +46,57 @@ class KelompokController extends Controller
     }
 
     /**
+     * Detail kelompok untuk Guru: info kelompok, rasio penyelesaian sub-tugas,
+     * serta ringkasan kontribusi tiap anggota.
+     */
+    public function show(Kelompok $kelompok)
+    {
+        $this->authorize('view', $kelompok);
+
+        $kelompok->load([
+            'tugas.mapel',
+            'mapel',
+            'kelas',
+            'anggotaKelompok.user',
+            'subTugas.penerima',
+            'pengumpulan.siswa',
+        ]);
+
+        $rasioSubTugas = $kelompok->rasioPenyelesaianSubTugas();
+        $pengumpulanKelompok = $kelompok->pengumpulan->sortByDesc('waktu_kumpul')->first();
+
+        $subTugasPerAnggota = $kelompok->subTugas->groupBy('ditugaskan_ke');
+
+        $kontribusiAnggota = $kelompok->anggotaKelompok->map(function ($anggota) use ($subTugasPerAnggota) {
+            $murid = $anggota->user;
+            $subList = $subTugasPerAnggota->get($murid->id, collect());
+            $totalSub = $subList->count();
+            $selesaiSub = $subList->where('status', 'done')->count();
+
+            return [
+                'user' => $murid,
+                'sub_total' => $totalSub,
+                'sub_selesai' => $selesaiSub,
+                'sub_persen' => $totalSub > 0 ? round(($selesaiSub / $totalSub) * 100, 1) : null,
+            ];
+        });
+
+        return view('guru.kelompok.show', compact(
+            'kelompok',
+            'rasioSubTugas',
+            'pengumpulanKelompok',
+            'kontribusiAnggota'
+        ));
+    }
+
+    /**
      * Show the form for creating a new resource.
      * Form: tugas (jenis Kelompok), nomor, kelas, deskripsi, anggota (minimal 2 murid).
      */
     public function create()
     {
+        $this->authorize('create', Kelompok::class);
+
         // hanya tugas milik guru ini yang berjenis Kelompok
         $daftarTugas = Tugas::with('tugasKelas')
             ->where('guru_id', Auth::user()->id)
@@ -60,49 +116,17 @@ class KelompokController extends Controller
     /**
      * Store a newly created resource in storage.
      */
-    public function store(Request $request)
+    public function store(StoreKelompokRequest $request)
     {
-        $validatedData = $request->validate([
-            // hanya tugas milik guru ini yang berjenis Kelompok
-            'tugas_id' => ['required', 'integer', Rule::exists('tugas', 'id')
-                ->where('guru_id', Auth::user()->id)
-                ->where('jenis', 'Kelompok')],
-            // nomor unik untuk kombinasi tugas dan kelas yang sama
-            'nomor' => ['required', 'integer', 'min:1', Rule::unique('kelompok', 'nomor')
-                ->where(fn ($query) => $query
-                    ->where('tugas_id', $request->integer('tugas_id'))
-                    ->where('kelas_id', $request->integer('kelas_id')))],
-            // kelas harus salah satu kelas yang dituju tugas tersebut
-            'kelas_id' => ['required', 'integer', Rule::exists('tugas_kelas', 'kelas_id')
-                ->where(fn ($query) => $query->where('tugas_id', $request->integer('tugas_id')))],
-            'deskripsi' => ['required', 'string'],
-            // anggota: minimal 2 murid dari kelas yang dipilih, tidak ganda
-            'anggota' => ['required', 'array', 'min:2'],
-            'anggota.*' => ['integer', 'distinct', Rule::exists('users', 'id')
-                ->where('role', 'murid')
-                ->where('kelas_id', $request->integer('kelas_id'))],
-        ], [
-            // text error yang akan muncul
-            'tugas_id.required' => 'Pilih tugas yang akan diberi kelompok.',
-            'tugas_id.integer' => 'Tugas yang dipilih tidak valid.',
-            'tugas_id.exists' => 'Tugas yang dipilih tidak valid.',
-            'nomor.required' => 'Nomor kelompok wajib diisi.',
-            'nomor.integer' => 'Nomor kelompok harus berupa bilangan bulat.',
-            'nomor.min' => 'Nomor kelompok minimal 1.',
-            'nomor.unique' => 'Nomor kelompok sudah dipakai pada tugas dan kelas ini.',
-            'kelas_id.required' => 'Pilih kelas untuk kelompok ini.',
-            'kelas_id.integer' => 'Kelas yang dipilih tidak valid.',
-            'kelas_id.exists' => 'Kelas yang dipilih tidak valid.',
-            'deskripsi.required' => 'Deskripsi kelompok wajib diisi.',
-            'anggota.required' => 'Pilih minimal 2 anggota kelompok.',
-            'anggota.array' => 'Anggota kelompok tidak valid.',
-            'anggota.min' => 'Pilih minimal 2 anggota kelompok.',
-            'anggota.*.integer' => 'Murid yang dipilih tidak valid.',
-            'anggota.*.distinct' => 'Anggota kelompok tidak boleh ganda.',
-            'anggota.*.exists' => 'Murid yang dipilih tidak valid.',
-        ]);
+        $validatedData = $request->validated();
 
         $tugas = Tugas::findOrFail($validatedData['tugas_id']);
+        $this->authorize('acak', [Kelompok::class, $tugas]);
+        abort_unless(
+            Auth::user()->mengampuKelasUntukMapel((int) $tugas->mapel_id, (int) $validatedData['kelas_id']),
+            403,
+            'Anda tidak mengampu mata pelajaran pada kelas ini.'
+        );
 
         // pakai transaction supaya kelompok dan anggotanya tersimpan bersamaan
         DB::transaction(function () use ($validatedData, $tugas) {
@@ -133,9 +157,7 @@ class KelompokController extends Controller
      */
     public function edit(Kelompok $kelompok)
     {
-        if ($tolak = $this->tolak($kelompok)) {
-            return $tolak;
-        }
+        $this->authorize('update', $kelompok);
 
         $kelompok->load(['tugas.tugasKelas', 'anggotaKelompok']);
 
@@ -160,41 +182,15 @@ class KelompokController extends Controller
      * Update the specified resource in storage.
      * Tugas tidak berubah; nomor unik per tugas+kelas dengan pengecualian dirinya sendiri.
      */
-    public function update(Request $request, Kelompok $kelompok)
+    public function update(UpdateKelompokRequest $request, Kelompok $kelompok)
     {
-        if ($tolak = $this->tolak($kelompok)) {
-            return $tolak;
-        }
+        $validatedData = $request->validated();
 
-        $validatedData = $request->validate([
-            // nomor unik untuk kombinasi tugas dan kelas yang sama (dirinya sendiri dikecualikan)
-            'nomor' => ['required', 'integer', 'min:1', Rule::unique('kelompok', 'nomor')
-                ->where(fn ($query) => $query
-                    ->where('tugas_id', $kelompok->tugas_id)
-                    ->where('kelas_id', $request->integer('kelas_id')))
-                ->ignore($kelompok->id)],
-            // kelas harus salah satu kelas yang dituju tugas tersebut
-            'kelas_id' => ['required', 'integer', Rule::exists('tugas_kelas', 'kelas_id')
-                ->where(fn ($query) => $query->where('tugas_id', $kelompok->tugas_id))],
-            'deskripsi' => ['required', 'string'],
-            // anggota: minimal 2 murid dari kelas yang dipilih, tidak ganda
-            'anggota' => ['required', 'array', 'min:2'],
-            'anggota.*' => ['integer', 'distinct', Rule::exists('users', 'id')
-                ->where('role', 'murid')
-                ->where('kelas_id', $request->integer('kelas_id'))],
-        ], [
-            'nomor.required' => 'Nomor kelompok wajib diisi.',
-            'nomor.integer' => 'Nomor kelompok harus berupa bilangan bulat.',
-            'nomor.min' => 'Nomor kelompok minimal 1.',
-            'nomor.unique' => 'Nomor kelompok sudah dipakai pada tugas dan kelas ini.',
-            'kelas_id.required' => 'Pilih kelas untuk kelompok ini.',
-            'kelas_id.exists' => 'Kelas yang dipilih tidak valid.',
-            'deskripsi.required' => 'Deskripsi kelompok wajib diisi.',
-            'anggota.required' => 'Pilih minimal 2 anggota kelompok.',
-            'anggota.min' => 'Pilih minimal 2 anggota kelompok.',
-            'anggota.*.distinct' => 'Anggota kelompok tidak boleh ganda.',
-            'anggota.*.exists' => 'Murid yang dipilih tidak valid.',
-        ]);
+        abort_unless(
+            Auth::user()->mengampuKelasUntukMapel((int) $kelompok->mapel_id, (int) $validatedData['kelas_id']),
+            403,
+            'Anda tidak mengampu mata pelajaran pada kelas ini.'
+        );
 
         // pakai transaction: update kelompok + tulis ulang anggota
         DB::transaction(function () use ($validatedData, $kelompok) {
@@ -220,9 +216,7 @@ class KelompokController extends Controller
      */
     public function destroy(Kelompok $kelompok)
     {
-        if ($tolak = $this->tolak($kelompok)) {
-            return $tolak;
-        }
+        $this->authorize('delete', $kelompok);
 
         $kelompok->delete();
 
@@ -234,31 +228,18 @@ class KelompokController extends Controller
      * Murid kelas yang belum punya kelompok pada tugas ini diacak lalu dibagi rata;
      * sisa pembagian (1 orang) digabung ke kelompok terakhir agar tetap minimal 2 anggota.
      */
-    public function acakStore(Request $request)
+    public function acakStore(AcakKelompokRequest $request)
     {
-        $validatedData = $request->validate([
-            'tugas_id' => ['required', 'integer', Rule::exists('tugas', 'id')
-                ->where('guru_id', Auth::user()->id)
-                ->where('jenis', 'Kelompok')],
-            // kelas harus salah satu kelas yang dituju tugas tersebut
-            'kelas_id' => ['required', 'integer', Rule::exists('tugas_kelas', 'kelas_id')
-                ->where(fn ($query) => $query->where('tugas_id', $request->integer('tugas_id')))],
-            'jumlah_per_kelompok' => ['required', 'integer', 'min:2'],
-            'deskripsi' => ['required', 'string'],
-        ], [
-            'tugas_id.required' => 'Pilih tugas yang akan diberi kelompok.',
-            'tugas_id.integer' => 'Tugas yang dipilih tidak valid.',
-            'tugas_id.exists' => 'Tugas yang dipilih tidak valid.',
-            'kelas_id.required' => 'Pilih kelas untuk kelompok ini.',
-            'kelas_id.integer' => 'Kelas yang dipilih tidak valid.',
-            'kelas_id.exists' => 'Kelas yang dipilih tidak valid.',
-            'jumlah_per_kelompok.required' => 'Jumlah orang per kelompok wajib diisi.',
-            'jumlah_per_kelompok.integer' => 'Jumlah orang per kelompok harus berupa bilangan bulat.',
-            'jumlah_per_kelompok.min' => 'Jumlah orang per kelompok minimal 2.',
-            'deskripsi.required' => 'Deskripsi kelompok wajib diisi.',
-        ]);
+        $validatedData = $request->validated();
 
         $tugas = Tugas::findOrFail($validatedData['tugas_id']);
+        $this->authorize('acak', [Kelompok::class, $tugas]);
+        abort_unless(
+            Auth::user()->mengampuKelasUntukMapel((int) $tugas->mapel_id, (int) $validatedData['kelas_id']),
+            403,
+            'Anda tidak mengampu mata pelajaran pada kelas ini.'
+        );
+
         $kelasId = (int) $validatedData['kelas_id'];
         $jumlahPerKelompok = (int) $validatedData['jumlah_per_kelompok'];
 
@@ -328,7 +309,13 @@ class KelompokController extends Controller
         // hanya kelompok yang jadi anggotanya (pivot anggota_kelompok)
         $kelompokIds = AnggotaKelompok::where('user_id', $user->id)->pluck('kelompok_id');
 
-        $daftarKelompok = Kelompok::with(['tugas.mapel', 'kelas', 'anggotaKelompok.user'])
+        $daftarKelompok = Kelompok::with([
+            'tugas.mapel',
+            'kelas',
+            'anggotaKelompok.user',
+            'subTugas',
+            'pengumpulan',
+        ])
             ->whereIn('id', $kelompokIds);
 
         if ($mapelId > 0) {
@@ -343,14 +330,36 @@ class KelompokController extends Controller
         return view('murid.kelompok.index', compact('daftarKelompok', 'daftarMapel', 'mapelId'));
     }
 
-    // ===================== BANTUAN (dipakai edit, update & destroy) =====================
-
-    // kelompok harus milik tugas milik guru yang login; kalau bukan, kembalikan redirect-nya
-    protected function tolak(Kelompok $kelompok)
+    /**
+     * Detail kelompok untuk Murid: Mini Task Board kelompok.
+     */
+    public function muridShow(Kelompok $kelompok)
     {
-        if ((int) $kelompok->tugas->guru_id !== (int) Auth::user()->id) {
-            return redirect()->route('beranda')->with('error', 'Anda tidak memiliki akses ke halaman ini.');
-        }
-        return null;
+        $this->authorize('view', $kelompok);
+
+        $kelompok->load([
+            'tugas.mapel',
+            'mapel',
+            'kelas',
+            'anggotaKelompok.user',
+            'subTugas.penerima',
+            'pengumpulan',
+        ]);
+
+        $subTugasPerStatus = [
+            'todo' => $kelompok->subTugas->where('status', 'todo')->values(),
+            'in_progress' => $kelompok->subTugas->where('status', 'in_progress')->values(),
+            'done' => $kelompok->subTugas->where('status', 'done')->values(),
+        ];
+
+        $rasioSubTugas = $kelompok->rasioPenyelesaianSubTugas();
+        $sudahKumpul = $kelompok->sudahMengumpulkan();
+
+        return view('murid.kelompok.show', compact(
+            'kelompok',
+            'subTugasPerStatus',
+            'rasioSubTugas',
+            'sudahKumpul'
+        ));
     }
 }

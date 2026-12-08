@@ -7,9 +7,12 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Table('jadwal', timestamps: false)]
-#[Fillable(['kelas_id', 'mapel_id', 'hari', 'jam_mulai', 'jam_selesai'])]
+#[Fillable(['tahun_ajaran_id', 'kelas_id', 'mapel_id', 'hari', 'jam_mulai', 'jam_selesai'])]
 class Jadwal extends Model
 {
+    public function tahunAjaran(): BelongsTo{
+        return $this->belongsTo(TahunAjaran::class);
+    }
     public function kelas(): BelongsTo{
         return $this->belongsTo(Kelas::class);
     }

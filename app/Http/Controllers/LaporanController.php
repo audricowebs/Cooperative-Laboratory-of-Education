@@ -56,7 +56,7 @@ class LaporanController extends Controller
     public function create()
     {
         // guru penerima: semua akun guru (tampil sebagai chips mata pelajaran sesuai Figma)
-        $daftarGuru = User::with('mapel')->where('role', 'guru')->orderBy('nama_lengkap')->get();
+        $daftarGuru = User::with('mapelList')->where('role', 'guru')->orderBy('nama_lengkap')->get();
 
         return view('murid.laporan.create', compact('daftarGuru'));
     }
@@ -74,7 +74,6 @@ class LaporanController extends Controller
             'guru_id' => ['required', 'integer', Rule::exists('users', 'id')->where('role', 'guru')],
             'bukti_png' => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp', 'max:20480'],
             'telp_pelapor' => ['required', 'string', 'max:25'],
-            'telp_pelaku' => ['nullable', 'string', 'max:25'],
             'deskripsi' => ['required', 'string'],
         ], [
             // text error yang akan muncul
@@ -89,17 +88,16 @@ class LaporanController extends Controller
             'bukti_png.max' => 'Ukuran bukti maksimal 20 MB.',
             'telp_pelapor.required' => 'Nomor telephone Anda wajib diisi.',
             'telp_pelapor.max' => 'Nomor telephone maksimal 25 karakter.',
-            'telp_pelaku.max' => 'Nomor telephone maksimal 25 karakter.',
             'deskripsi.required' => 'Deskripsi laporan wajib diisi.',
         ]);
 
-        // kalau input bukti ada, proses simpan gambar ke storage
+        // kalau input bukti ada, proses simpan gambar ke disk privat (local)
         if ($request->file('bukti_png')) {
             $bukti = $request->file('bukti_png');
             // nama file: waktu upload + id murid + ekstensi, supaya tidak sama antar murid
             $namaBukti = time() . '_' . $user->id . '.' . $bukti->getClientOriginalExtension();
-            Storage::disk('public')->putFileAs('bukti-laporan', $bukti, $namaBukti);
-            $validatedData['bukti_png'] = Storage::url('bukti-laporan/' . $namaBukti);
+            Storage::disk('local')->putFileAs('bukti-laporan', $bukti, $namaBukti);
+            $validatedData['bukti_png'] = 'bukti-laporan/' . $namaBukti;
         }
 
         Laporan::create([
@@ -108,10 +106,26 @@ class LaporanController extends Controller
             'jenis_masalah' => $validatedData['jenis_masalah'],
             'deskripsi' => $validatedData['deskripsi'],
             'telp_pelapor' => $validatedData['telp_pelapor'],
-            'telp_pelaku' => $validatedData['telp_pelaku'] ?? null,
             'bukti_png' => $validatedData['bukti_png'] ?? null,
         ]);
 
         return redirect()->route('murid.laporan.create')->with('success', 'Laporan berhasil dikirim.');
+    }
+
+    /**
+     * Sajikan bukti laporan lewat route ber-otorisasi.
+     * Hanya pelapor, guru penerima, dan admin yang boleh membuka.
+     */
+    public function bukti(Laporan $laporan)
+    {
+        $user = Auth::user();
+
+        $boleh = $user->role === 'admin'
+            || (int) $laporan->pelapor_id === (int) $user->id
+            || (int) $laporan->guru_id === (int) $user->id;
+
+        abort_unless($boleh, 404);
+
+        return $this->berkasPrivat($laporan->bukti_png);
     }
 }

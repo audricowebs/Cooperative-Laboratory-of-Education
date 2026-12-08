@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Table('apresiasi')]
-#[Fillable(['karya_id', 'user_id', 'rating', 'komentar'])]
+#[Fillable(['karya_id', 'user_id', 'rating'])]
 class Apresiasi extends Model
 {
     public function karya(): BelongsTo{

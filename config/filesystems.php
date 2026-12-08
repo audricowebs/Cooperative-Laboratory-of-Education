@@ -33,7 +33,9 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
-            'serve' => true,
+            // berkas privat disajikan lewat route ber-otorisasi (bukan route /storage/{path}),
+            // jadi serving otomatis dimatikan supaya URL lama tidak lagi bisa diakses.
+            'serve' => false,
             'throw' => false,
             'report' => false,
         ],

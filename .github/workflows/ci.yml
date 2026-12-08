@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, dom, fileinfo, gd, pdo_mysql, pdo_sqlite, xml, xmlreader, xmlwriter, zip
+          coverage: none
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+      - name: Validate Composer configuration
+        run: composer validate --strict --no-check-publish
+      - name: Check runtime extensions
+        run: composer check-platform-reqs --lock
+      - name: Audit dependencies
+        run: composer audit --locked --no-interaction
+      - name: Run smoke tests
+        run: vendor/bin/phpunit

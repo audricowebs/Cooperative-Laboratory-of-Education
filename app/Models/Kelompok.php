@@ -30,4 +30,38 @@ class Kelompok extends Model
     public function pengumpulan(): HasMany{
         return $this->hasMany(Pengumpulan::class);
     }
+
+    public function subTugas(): HasMany{
+        return $this->hasMany(SubTugasKelompok::class);
+    }
+
+    /**
+     * Cek apakah tugas untuk kelompok ini sudah pernah dikumpulkan.
+     */
+    public function sudahMengumpulkan(): bool
+    {
+        if ($this->relationLoaded('pengumpulan')) {
+            return $this->pengumpulan->isNotEmpty();
+        }
+
+        return $this->pengumpulan()->exists();
+    }
+
+    /**
+     * Hitung rasio penyelesaian sub-tugas kelompok (total, selesai, persen).
+     *
+     * @return array{total: int, selesai: int, persen: float|null}
+     */
+    public function rasioPenyelesaianSubTugas(): array
+    {
+        $daftar = $this->relationLoaded('subTugas') ? $this->subTugas : $this->subTugas()->get();
+        $total = $daftar->count();
+        $selesai = $daftar->where('status', 'done')->count();
+
+        return [
+            'total' => $total,
+            'selesai' => $selesai,
+            'persen' => $total > 0 ? round(($selesai / $total) * 100, 1) : null,
+        ];
+    }
 }
